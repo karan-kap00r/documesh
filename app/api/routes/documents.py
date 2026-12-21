@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, Path, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -27,6 +27,7 @@ from app.documents.schemas import (
 from app.documents.service import DocumentService
 from app.ingestion.jobs.schemas import IngestionAcceptedResponse, IngestionPayload
 from app.ingestion.jobs.service import IngestionJobService
+from app.middleware.rate_limit import limiter
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -45,7 +46,9 @@ DocumentId = Annotated[int, Path(ge=1, description="Document id")]
         413: {"description": "Document exceeds the configured size limit"},
     },
 )
+@limiter.limit(lambda: get_settings().RATE_LIMIT_INGESTION)
 async def create_document(
+    request: Request,
     payload: DocumentCreateRequest,
     session: SessionDep,
 ) -> IngestionAcceptedResponse:

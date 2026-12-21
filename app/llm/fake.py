@@ -103,6 +103,9 @@ class FakeLLMProvider(LLMProvider):
                 await asyncio.sleep(self.stream_delay)
             yield word + (" " if index < len(chunks) - 1 else "")
 
+    async def close(self) -> None:
+        pass
+
 
 __all__ = [
     "FakeLLMProvider",

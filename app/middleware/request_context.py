@@ -1,4 +1,10 @@
-"""Request correlation ID middleware using contextvars (async-safe)."""
+"""Request correlation ID middleware using contextvars (async-safe).
+
+Pure ASGI implementation — does not use BaseHTTPMiddleware, so it:
+  - never buffers the response body in memory,
+  - does not interfere with StreamingResponse / SSE,
+  - does not break BackgroundTasks.
+"""
 
 from __future__ import annotations
 
@@ -6,12 +12,9 @@ import re
 import time
 import uuid
 from contextvars import ContextVar
-from typing import Any
 
 import structlog
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="")
 
@@ -25,33 +28,58 @@ def get_request_id() -> str:
     return request_id_var.get()
 
 
-class RequestContextMiddleware(BaseHTTPMiddleware):
-    """Assigns a request ID per request, propagates it to logs and responses."""
+class RequestContextMiddleware:
+    """Assigns a request ID per request, propagates it to logs and responses.
 
-    async def dispatch(self, request: Request, call_next: Any) -> Response:
-        incoming = request.headers.get("X-Request-ID", "")
+    Pure ASGI: wraps ``receive``/``send`` without buffering.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        # Extract or generate request ID.
+        headers = dict(scope.get("headers", []))
+        incoming = headers.get(b"x-request-id", b"").decode("latin-1")
         request_id = incoming if _REQUEST_ID_RE.match(incoming) else uuid.uuid4().hex
 
-        request.state.request_id = request_id
+        # Store in scope for Starlette's request.state compatibility.
+        scope.setdefault("state", {})
+        scope["state"]["request_id"] = request_id
+
         token = request_id_var.set(request_id)
         structlog.contextvars.bind_contextvars(request_id=request_id)
 
         start = time.perf_counter()
-        response: Response | None = None
+        status_code: int | None = None
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message.get("status")
+                # Inject X-Request-ID into response headers.
+                raw_headers: list[tuple[bytes, bytes]] = list(
+                    message.get("headers", [])
+                )
+                raw_headers.append((b"x-request-id", request_id.encode("latin-1")))
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
         try:
-            response = await call_next(request)
+            await self.app(scope, receive, send_wrapper)
         finally:
             duration_ms = round((time.perf_counter() - start) * 1000, 2)
-            logger.info(
-                "http_request",
-                method=request.method,
-                path=request.url.path,
-                status_code=None if response is None else getattr(response, "status_code", None),
-                duration_ms=duration_ms,
-            )
+            if scope["type"] == "http":
+                logger.info(
+                    "http_request",
+                    method=scope.get("method"),
+                    path=scope.get("path"),
+                    status_code=status_code,
+                    duration_ms=duration_ms,
+                )
             structlog.contextvars.unbind_contextvars("request_id")
-
-        if response is not None:
-            response.headers["X-Request-ID"] = request_id
-        request_id_var.reset(token)
-        return response
+            request_id_var.reset(token)

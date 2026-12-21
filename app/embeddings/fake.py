@@ -34,6 +34,9 @@ class DeterministicFakeProvider(EmbeddingProvider):
         self.batch_sizes.append(len(texts))
         return [self._vector_for(text) for text in texts]
 
+    async def close(self) -> None:
+        pass
+
     def _vector_for(self, text: str) -> list[float]:
         # Expand SHA-256 output deterministically to the required dimension.
         digest = hashlib.sha256(text.encode("utf-8")).digest()

@@ -59,6 +59,17 @@ class Settings(BaseSettings):
     DB_MAX_OVERFLOW: int = 10
     DB_POOL_TIMEOUT: int = 30
 
+    # Rate limiting. Rates use slowapi/limits format: "count/period".
+    # Applies per remote IP. Set to empty string to disable.
+    RATE_LIMIT_DEFAULT: str = "60/minute"
+    RATE_LIMIT_INGESTION: str = "20/minute"
+    RATE_LIMIT_SEARCH: str = "60/minute"
+    RATE_LIMIT_QUERY: str = "30/minute"
+
+    # Maximum HTTP request body size enforced at the ASGI layer, before parsing.
+    # Larger than MAX_DOCUMENT_SIZE_BYTES to accommodate JSON overhead / metadata.
+    MAX_REQUEST_BODY_BYTES: int = 2_097_152  # 2 MiB
+
     # Documents / ingestion
     MAX_DOCUMENT_SIZE_BYTES: int = 512_000  # 500 KiB of UTF-8 content
     MAX_CHUNKS_PER_DOCUMENT: int = 2_000

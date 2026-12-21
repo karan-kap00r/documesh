@@ -56,3 +56,6 @@ class DeterministicFakeReranker(Reranker):
         # Deterministic, finite, in [0, 1].
         score = shared / len(query_terms)
         return float(score) if math.isfinite(score) else 0.0
+
+    async def close(self) -> None:
+        pass

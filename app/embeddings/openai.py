@@ -53,6 +53,14 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         self._timeout = timeout_seconds
         # The key is stored privately and never logged.
         self._api_key = api_key
+        self._client = httpx.AsyncClient(
+            timeout=self._timeout,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+        )
+
+    async def close(self) -> None:
+        """Release the underlying connection pool."""
+        await self._client.aclose()
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         payload = {
@@ -62,12 +70,10 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             "encoding_format": "float",
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    f"{self._base_url}/embeddings",
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                )
+            response = await self._client.post(
+                f"{self._base_url}/embeddings",
+                json=payload,
+            )
         except httpx.TimeoutException as exc:
             raise EmbeddingTransientError(
                 f"Embedding request timed out after {self._timeout}s."

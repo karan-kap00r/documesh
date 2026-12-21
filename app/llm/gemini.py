@@ -76,6 +76,18 @@ class GeminiLLMProvider(LLMProvider):
         self._max_output_tokens = max_output_tokens
         self._temperature = temperature
         self._base_url = base_url.rstrip("/")
+        self._headers = {
+            "x-goog-api-key": self._api_key,
+            "Content-Type": "application/json",
+        }
+        self._client = httpx.AsyncClient(
+            timeout=self._timeout,
+            headers=self._headers,
+        )
+
+    async def close(self) -> None:
+        """Release the underlying connection pool."""
+        await self._client.aclose()
 
     def _build_payload(self, messages: list[Message]) -> dict[str, object]:
         system_parts = [m.content for m in messages if m.role == "system"]
@@ -103,15 +115,10 @@ class GeminiLLMProvider(LLMProvider):
     async def generate(self, messages: list[Message]) -> LLMResponse:
         url = f"{self._base_url}/models/{self.model}:generateContent"
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    url,
-                    json=self._build_payload(messages),
-                    headers={
-                        "x-goog-api-key": self._api_key,
-                        "Content-Type": "application/json",
-                    },
-                )
+            response = await self._client.post(
+                url,
+                json=self._build_payload(messages),
+            )
         except httpx.TimeoutException as exc:
             raise LLMTransientError(
                 f"LLM request timed out after {self._timeout}s."
@@ -174,28 +181,25 @@ class GeminiLLMProvider(LLMProvider):
         ``error`` event). The response stream is always closed on exit/cancel.
         """
         url = f"{self._base_url}/models/{self.model}:streamGenerateContent"
-        headers = {
-            "x-goog-api-key": self._api_key,
-            "Content-Type": "application/json",
-        }
         params = {"alt": "sse"}
 
         yielded_any = False
         try:
             # Connect/read/write ceilings: the read timeout is the mid-stream idle
             # guard, so a stalled provider aborts instead of hanging forever.
-            timeout = httpx.Timeout(
+            # Streaming needs a separate client with a longer read timeout so a
+            # stalled provider aborts instead of using the default connect timeout.
+            stream_timeout = httpx.Timeout(
                 self._timeout,
                 read=self._stream_idle_timeout,
             )
             async with (
-                httpx.AsyncClient(timeout=timeout) as client,
-                client.stream(
+                httpx.AsyncClient(timeout=stream_timeout, headers=self._headers) as stream_client,
+                stream_client.stream(
                     "POST",
                     url,
                     params=params,
                     json=self._build_payload(messages),
-                    headers=headers,
                 ) as response,
             ):
                 # Status is only known after the connection opens; classify it

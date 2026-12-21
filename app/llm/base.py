@@ -127,3 +127,7 @@ class LLMProvider(Protocol):
         returns an async generator).
         """
         ...
+
+    async def close(self) -> None:
+        """Release any resources held by the provider (e.g. HTTP connections)."""
+        ...

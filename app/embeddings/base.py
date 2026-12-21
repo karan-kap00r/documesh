@@ -66,3 +66,7 @@ class EmbeddingProvider(Protocol):
         exceptions, and must not retry internally.
         """
         ...
+
+    async def close(self) -> None:
+        """Release any resources held by the provider (e.g. HTTP connections)."""
+        ...

@@ -53,6 +53,14 @@ class CohereReranker(Reranker):
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
         self._api_key = api_key
+        self._client = httpx.AsyncClient(
+            timeout=self._timeout,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+        )
+
+    async def close(self) -> None:
+        """Release the underlying connection pool."""
+        await self._client.aclose()
 
     async def rerank(self, query: str, documents: list[str]) -> list[float]:
         if not documents:
@@ -65,12 +73,10 @@ class CohereReranker(Reranker):
             "top_n": len(documents),  # always score every candidate
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    f"{self._base_url}/v2/rerank",
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                )
+            response = await self._client.post(
+                f"{self._base_url}/v2/rerank",
+                json=payload,
+            )
         except httpx.TimeoutException as exc:
             raise RerankTransientError(
                 f"Rerank request timed out after {self._timeout}s."

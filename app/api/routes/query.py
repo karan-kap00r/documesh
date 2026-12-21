@@ -31,6 +31,7 @@ from app.db.repositories import ChunkRepository
 from app.db.session import session_dependency
 from app.llm.base import LLMError, LLMProvider
 from app.llm.service import LLMService
+from app.middleware.rate_limit import limiter
 from app.rag.schemas import AnswerResponse, AnswerSource
 from app.rag.service import RagAnswerService
 from app.search.schemas import SearchRequest
@@ -76,7 +77,9 @@ class QueryRequest(BaseModel):
         502: {"description": "LLM provider failure"},
     },
 )
+@limiter.limit(lambda: get_settings().RATE_LIMIT_QUERY)
 async def query(
+    request: Request,
     payload: QueryRequest,
     session: SessionDep,
     embedder: EmbedderDep,
@@ -160,7 +163,9 @@ def _sse_event(event: str, data: object) -> str:
         422: {"description": "Invalid query or parameters"},
     },
 )
+@limiter.limit(lambda: get_settings().RATE_LIMIT_QUERY)
 async def query_stream(
+    request: Request,
     payload: QueryRequest,
     session: SessionDep,
     embedder: EmbedderDep,

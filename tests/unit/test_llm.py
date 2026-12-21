@@ -200,7 +200,19 @@ def test_gemini_builds_payload_with_system_and_generation_config() -> None:
     assert payload["generationConfig"]["temperature"] == 0.2
 
 
-async def test_gemini_parses_successful_response(monkeypatch) -> None:
+def _swap_generate_client(provider: GeminiLLMProvider, handler) -> None:
+    """Replace the provider's shared httpx client with one using a mock transport.
+
+    After the httpx-client-reuse refactor, generate() uses self._client created
+    in __init__. Tests must swap it rather than monkeypatching the constructor.
+    """
+    provider._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        headers=provider._headers,
+    )
+
+
+async def test_gemini_parses_successful_response() -> None:
     p = _gemini_provider()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -221,70 +233,63 @@ async def test_gemini_parses_successful_response(monkeypatch) -> None:
             },
         )
 
-    transport = httpx.MockTransport(handler)
-    orig = httpx.AsyncClient
-
-    def patched(*args, **kwargs):
-        kwargs["transport"] = transport
-        return orig(*args, **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", patched)
+    _swap_generate_client(p, handler)
     resp = await p.generate(_msgs())
     assert resp.text == "Grounded answer."
     assert resp.finish_reason == "STOP"
     assert resp.usage.total_tokens == 14
 
 
-async def test_gemini_empty_text_is_invalid_response(monkeypatch) -> None:
+async def test_gemini_empty_text_is_invalid_response() -> None:
     p = _gemini_provider()
 
     def handler(request):
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "  "}]}}]})
 
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(handler))
+    _swap_generate_client(p, handler)
     with pytest.raises(LLMResponseError):
         await p.generate(_msgs())
 
 
-async def test_gemini_malformed_body_is_invalid_response(monkeypatch) -> None:
+async def test_gemini_malformed_body_is_invalid_response() -> None:
     p = _gemini_provider()
 
     def handler(request):
         return httpx.Response(200, json={"unexpected": True})
 
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(handler))
+    _swap_generate_client(p, handler)
     with pytest.raises(LLMResponseError):
         await p.generate(_msgs())
 
 
-async def test_gemini_429_is_transient(monkeypatch) -> None:
+async def test_gemini_429_is_transient() -> None:
     p = _gemini_provider()
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(lambda r: httpx.Response(429)))
+    _swap_generate_client(p, lambda r: httpx.Response(429))
     with pytest.raises(LLMTransientError):
         await p.generate(_msgs())
 
 
-async def test_gemini_500_is_transient(monkeypatch) -> None:
+async def test_gemini_500_is_transient() -> None:
     p = _gemini_provider()
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(lambda r: httpx.Response(503)))
+    _swap_generate_client(p, lambda r: httpx.Response(503))
     with pytest.raises(LLMTransientError):
         await p.generate(_msgs())
 
 
-async def test_gemini_401_is_permanent(monkeypatch) -> None:
+async def test_gemini_401_is_permanent() -> None:
     p = _gemini_provider()
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(lambda r: httpx.Response(401)))
+    _swap_generate_client(p, lambda r: httpx.Response(401))
     with pytest.raises(LLMPermanentError):
         await p.generate(_msgs())
 
 
-async def test_gemini_timeout_is_transient(monkeypatch) -> None:
+async def test_gemini_timeout_is_transient() -> None:
     p = _gemini_provider()
 
     def handler(request):
         raise httpx.TimeoutException("timed out")
 
-    monkeypatch.setattr(httpx, "AsyncClient", _mock_client(handler))
+    _swap_generate_client(p, handler)
     with pytest.raises(LLMTransientError):
         await p.generate(_msgs())
 

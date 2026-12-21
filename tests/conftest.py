@@ -39,12 +39,6 @@ from app.db.session import create_engine, create_session_factory  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
-def _test_database_url() -> str:
-    return os.environ[
-        "DATABASE_URL"
-    ]
-
-
 @pytest.fixture(scope="session", autouse=True)
 async def migrated_test_database() -> AsyncIterator[None]:
     """Apply migrations to the dedicated test database once per session.

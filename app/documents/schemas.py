@@ -21,6 +21,8 @@ TECHNOLOGY_MAX_LENGTH = 100
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SOURCE_URI_MAX_LENGTH = 2048
 
+VersionStatusLiteral = Literal["ACTIVE", "SUPERSEDED"]
+
 
 class DocumentCreateRequest(BaseModel):
     model_config = {"str_strip_whitespace": True}
@@ -159,6 +161,3 @@ class ChunkListResponse(BaseModel):
     total: int
     limit: int
     offset: int
-
-
-VersionStatusLiteral = Literal["ACTIVE", "SUPERSEDED"]

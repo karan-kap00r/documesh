@@ -13,9 +13,11 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.db.repositories import ChunkRepository
 from app.db.session import session_dependency
 from app.embeddings.service import EmbeddingService
+from app.middleware.rate_limit import limiter
 from app.rerankers.base import Reranker
 from app.search.schemas import SearchRequest, SearchResponse
 from app.search.service import build_search_service
@@ -52,7 +54,9 @@ RerankerDep = Annotated[Reranker, Depends(get_reranker)]
         500: {"description": "Embedding/reranker provider or database failure"},
     },
 )
+@limiter.limit(lambda: get_settings().RATE_LIMIT_SEARCH)
 async def search(
+    request: Request,
     payload: SearchRequest,
     session: SessionDep,
     embedder: EmbedderDep,
