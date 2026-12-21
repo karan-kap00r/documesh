@@ -1,0 +1,17 @@
+[
+  {
+    "query": "How does JWT token validation work?",
+    "expected_document_ids": [1],
+    "expected_answer_terms": ["signature", "expiry"]
+  },
+  {
+    "query": "How do containers on a bridge network resolve each other?",
+    "expected_document_ids": [2],
+    "expected_answer_terms": ["name"]
+  },
+  {
+    "query": "How do Kubernetes deployments roll out pods?",
+    "expected_document_ids": [3],
+    "expected_answer_terms": ["rolling", "gradually"]
+  }
+]

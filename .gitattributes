@@ -1,0 +1,16 @@
+# Normalize line endings across platforms.
+* text=auto eol=lf
+
+# Shell scripts and Dockerfiles should be LF.
+*.sh text eol=lf
+Dockerfile text eol=lf
+
+# Binary files.
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary
+*.woff2 binary
+
+# Keep lockfile-style files (none currently) and generated docs from diffs noise.
+*.md text eol=lf
